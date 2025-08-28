@@ -1,0 +1,181 @@
+Realizar una comparación entre arquitecturas Lamnda o Kappa y arquitecturas de API'S, demostrando técnicamente su usabilidad para lo cual deberá implementar una plataforma de ingesta de información y realizar el benchmark de rendimiento en cada caso:
+Los entregables son:
+Repositorio de GitHub URL
+Informe del benchmark (2 arquitecturas de ingesta y 2 arquitecturas de API) 2 hojas
+El informe debe contener referencias bibliográficas (ScienceDirect, scopus)
+
+*ARQUITECTURA KAPPA*
+
+import pandas as pd
+import time
+import random
+import os
+
+class KappaProcessor:
+    def __init__(self):
+        self.state = pd.DataFrame(columns=["category", "value"])
+
+    def ingest_event(self, event):
+        # Agregar nuevo evento
+        self.state = pd.concat([self.state, pd.DataFrame([event])], ignore_index=True)
+        print("⚡ Evento procesado:", event)
+
+    def get_aggregates(self):
+        # Calcular promedio por categoría en tiempo real
+        result = self.state.groupby("category", as_index=False)["value"].mean()
+        result.rename(columns={"value": "kappa_avg"}, inplace=True)
+        return result
+
+def simulate_stream(n_events=10, historical_file="data_historical.csv"):
+    categories = ["A", "B", "C"]
+    processor = KappaProcessor()
+
+    # Paso 1: cargar histórico (si existe, se procesa como stream también)
+    if os.path.exists(historical_file):
+        df_hist = pd.read_csv(historical_file)
+        for _, row in df_hist.iterrows():
+            processor.ingest_event({"category": row["category"], "value": row["value"]})
+
+    # Paso 2: generar eventos en tiempo real
+    for _ in range(n_events):
+        event = {
+            "category": random.choice(categories),
+            "value": random.randint(5, 50)
+        }
+        processor.ingest_event(event)
+        time.sleep(0.5)  # simula llegada en tiempo real
+
+    return processor.get_aggregates()
+
+if __name__ == "__main__":
+    print("🚀 Ejecutando Kappa Architecture...\n")
+
+    # Guardamos un histórico (opcional) para reprocesar
+    if not os.path.exists("data_historical.csv"):
+        df = pd.DataFrame({
+            "category": ["A", "A", "B", "C"],
+            "value": [10, 20, 30, 40]
+        })
+        df.to_csv("data_historical.csv", index=False)
+        print("✅ Histórico creado: data_historical.csv")
+
+    # Procesamiento en streaming
+    result = simulate_stream()
+    print("\n📡 Resultado Final (Kappa Architecture):\n", result)
+
+<img width="530" height="467" alt="2025-08-27_22h15_18" src="https://github.com/user-attachments/assets/cff013ac-9bb4-4528-b5cf-25ea23e6c7b8" />
+
+*ARQUITECTURA LAMBDA*
+
+import pandas as pd
+import os
+import time
+import random
+
+def batch_layer(file_path="data_batch.csv"):
+    # Crear CSV de ejemplo si no existe
+    if not os.path.exists(file_path):
+        df = pd.DataFrame({
+            "category": ["A", "A", "B", "B", "C", "C"],
+            "value": [10, 20, 15, 25, 30, 45]
+        })
+        df.to_csv(file_path, index=False)
+        print("✅ Archivo de ejemplo creado:", file_path)
+
+    df = pd.read_csv(file_path)
+
+    # Verificación de columnas
+    expected_cols = {"category", "value"}
+    if not expected_cols.issubset(df.columns):
+        print("❌ Columnas actuales:", df.columns.tolist())
+        raise ValueError("El CSV debe contener columnas: 'category' y 'value'")
+
+    # Procesamiento batch (promedio por categoría)
+    result = df.groupby("category", as_index=False)["value"].mean()
+    result.rename(columns={"value": "batch_avg"}, inplace=True)
+    print("\n📊 Resultado Batch:\n", result)
+    return result
+
+def speed_layer(n_events=5):
+    # Simulación de datos en streaming (ej: eventos en tiempo real)
+    categories = ["A", "B", "C"]
+    stream_data = []
+
+    for _ in range(n_events):
+        event = {
+            "category": random.choice(categories),
+            "value": random.randint(5, 50)
+        }
+        stream_data.append(event)
+        print("⚡ Evento recibido:", event)
+        time.sleep(0.5)  # Simula llegada en tiempo real
+
+    df_stream = pd.DataFrame(stream_data)
+    result = df_stream.groupby("category", as_index=False)["value"].mean()
+    result.rename(columns={"value": "speed_avg"}, inplace=True)
+    print("\n⚡ Resultado Speed Layer:\n", result)
+    return result
+
+def serving_layer(batch_result, speed_result):
+    combined = pd.merge(batch_result, speed_result, on="category", how="outer")
+    print("\n📡 Resultado Final (Serving Layer):\n", combined)
+    return combined
+
+
+if __name__ == "__main__":
+    print("🚀 Ejecutando Lambda Architecture...\n")
+
+    # Batch processing
+    batch_result = batch_layer()
+
+    # Speed processing
+    speed_result = speed_layer()
+
+    # Serving (combinación de resultados)
+    final_result = serving_layer(batch_result, speed_result)
+
+<img width="601" height="479" alt="2025-08-27_22h12_34" src="https://github.com/user-attachments/assets/5965d4c0-7f24-4253-be35-0a9b2fa22a85" />
+
+*ARQUITECTURA RESTful API
+
+from fastapi import FastAPI
+from pydantic import BaseModel
+import mysql.connector
+
+app = FastAPI()
+
+# Modelo de datos
+class DataItem(BaseModel):
+    name: str
+    value: int
+
+# Conexión MySQL
+def get_connection():
+    return mysql.connector.connect(
+        host="127.0.0.1",
+        user="root",        # usuario
+        password="",        # contraseña de MySQL en WAMP
+        database="testdb"   # base de datos
+    )
+
+# Endpoint para insertar datos
+@app.post("/insert")
+def insert_data(item: DataItem):
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO datos (name, value) VALUES (%s, %s)",
+            (item.name, item.value)
+        )
+        conn.commit()
+        conn.close()
+        return {"status": "ok", "inserted": item.dict()}
+    except Exception as e:
+        return {"error": str(e)}
+
+<img width="1912" height="924" alt="2025-08-27_22h17_26" src="https://github.com/user-attachments/assets/84655fbb-a870-4691-bab4-f68d99c7f7ba" />
+
+<img width="1912" height="924" alt="2025-08-27_22h17_31" src="https://github.com/user-attachments/assets/75ba9028-9fe3-4711-9ad5-e745d6cc99d4" />
+
+<img width="1912" height="924" alt="2025-08-27_22h19_50" src="https://github.com/user-attachments/assets/ffd99934-09e0-484d-9331-a07c042147ff" />
